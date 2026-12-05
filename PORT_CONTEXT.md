@@ -14,9 +14,8 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 - Inspection commands pipe output to pbcopy and end with: echo "Copied. Paste here." No heredocs.
 
 ## Current position (update every milestone)
-- Mac build works (campaign, audio, controller). No bo3mac source modified for iOS yet.
-- Probe app (ios_probe/) installs and runs on device via OTA. Fixed-address arena is ruled out. Testing whether the guest window can be kept free of host allocations so a relocated arena with range-check translation is safe.
-- Pending: results of the constructor-time reservation probe (expect overlaps=0).
+- Probe app (ios_probe/) installs and runs on device via OTA. Fixed arena ruled out. Window reservation works well enough: overlaps=0, arena lands outside the window.
+- Decision: relocated arena plus range-check translation. Pending: confirm stability over several launches, then patch the lifter.
 
 ## Architecture facts
 - Input: Steam macOS x86_64 non-PIE Mach-O CoDBlkOps3_Exe, sha256 932f0918fb9871bc625b69a587135a5c2976e9f9e6b7289cfadda8ab996e1cd0. LLVM-lifted to native ARM64; guest x86 code is data only.
@@ -32,6 +31,7 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 2. A larger -pagezero_size has no effect on iOS.
 3. Host malloc and mmap can land inside the window; placement varies per launch.
 4. Reserving free gaps in the window with PROT_NONE works for most of it, but one gap of about 60MB failed after UIKit had started threads, leaving 1920 overlaps. Arena mmap landed just above the window (0x11c800000). Next test: reserve at constructor time before main.
+5. Constructor-time reservation: 200 passes reserved 0x12f5400; hole of 0x2cbc000 at 0x100000000 fails every pass (kr not captured). overlaps=0 across 6000 mmap/malloc calls. Arena mmap landed at 0x11c940000, outside the window. App image and dyld data (about 117MB) still sit inside the window, so host pointers into them must never be dereferenced by lifted code.
 
 ## Design direction
 - Relocated arena (mmap anywhere outside the window) plus translation: a - 0x100000000 < 0x1a600000 ? a + delta : a.
@@ -44,13 +44,14 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 - Install via OTA: python3 http.server on 127.0.0.1:8001 served over HTTPS with tailscale serve, itms-services manifest.
 
 ## Milestone log (newest first)
+- 2026-12-05: Constructor-time window reservation probe: overlaps=0 over 6000 allocs; arena mmaps outside window; 0x2cbc000 hole at window base unreservable
 - 2026-12-05: Probed iOS address space. Fixed arena ruled out; relocation with window reservation chosen, pending constructor-time reservation test.
 
 ## Next steps
-1. Run constructor-time reservation probe; expect overlaps=0 and no residual holes.
-2. Patch lifter memory emitters, then shims, binds, stack and TLS.
+1. Relaunch probe 3 times; expect overlaps=0 each time.
+2. Patch lifter memory emitters (ir_emitter.cpp 4 sites, ir_int.cpp 5 sites), then shims, binds, guest stack and TLS.
 3. Minimal iOS host: UIKit, CAMetalLayer, touch and controller input, app-container settings path, audio and gamepad.
-4. Runtime init, then campaign, then in-app data downloader. Steam login and online features are unverified; do not promise them.
+4. Runtime init, then campaign, then in-app downloader. Steam login and online features are unverified; do not promise them.
 
 ## Update rules for LLMs
 - At every major milestone: add a dated entry at the top of the Milestone log, update Current position and Next steps, and fold resolved findings into the sections above.
