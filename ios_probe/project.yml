@@ -1,0 +1,16 @@
+name: Probe
+targets:
+  Probe:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [probe.m]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jamesdeal.bo3probe
+        DEVELOPMENT_TEAM: 5WC65A5353
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

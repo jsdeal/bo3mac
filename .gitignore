@@ -23,3 +23,8 @@ CoDBlkOps3_Exe*
 *.cache
 manifests/*.bin
 third_party/zydis/
+ios_probe/xbuild/
+ios_probe/ota/
+ios_probe/Payload*/
+ios_probe/*.ipa
+ios_probe/Probe.xcodeproj/
