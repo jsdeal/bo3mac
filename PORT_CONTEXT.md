@@ -34,6 +34,7 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 4. Reserving free gaps in the window with PROT_NONE works for most of it, but one gap of about 60MB failed after UIKit had started threads, leaving 1920 overlaps. Arena mmap landed just above the window (0x11c800000). Next test: reserve at constructor time before main.
 5. Constructor-time reservation: 200 passes reserved 0x12f5400; hole of 0x2cbc000 at 0x100000000 fails every pass (kr not captured). overlaps=0 across 6000 mmap/malloc calls. Arena mmap landed at 0x11c940000, outside the window. App image and dyld data (about 117MB) still sit inside the window, so host pointers into them must never be dereferenced by lifted code.
 6. Re-test over 3 launches: overlaps=1920 each time (earlier overlaps=0 did not reproduce). Hole at window base (0x21a0000 to 0x4760000, varies) is never reservable (kr=1). Arena mmap lands at 0x11ec00000. Likely cause (unverified): pre-existing malloc heap pages inside the window; 1920 equals 16 of 25 malloc size classes (32KB and under).
+6. Re-test over 3 launches: overlaps=1920 each time (earlier overlaps=0 did not reproduce). Hole at window base (0x21a0000 to 0x4760000, varies) is never reservable (kr=1). Arena mmap lands at 0x11ec00000. Likely cause (unverified): pre-existing malloc heap pages inside the window; 1920 equals 16 of 25 malloc size classes (32KB and under).
 
 ## Design direction
 - Relocated arena (mmap outside the window) plus translation: a - 0x100000000 < 0x1a600000 ? a + delta : a. Skip for is_stack accesses; fold constant RIP-relative addresses at lift time.
@@ -47,6 +48,7 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 - Install via OTA: python3 http.server on 127.0.0.1:8001 served over HTTPS with tailscale serve, itms-services manifest.
 
 ## Milestone log (newest first)
+- 2026-12-05: Re-test x3: overlaps=1920 every launch; window reservation insufficient; guest memory must live outside the window
 - 2026-12-05: Re-test x3: overlaps=1920 every launch; window reservation insufficient; guest memory must live outside the window
 - 2026-12-05: Constructor-time window reservation probe: overlaps=0 over 6000 allocs; arena mmaps outside window; 0x2cbc000 hole at window base unreservable
 - 2026-12-05: Probed iOS address space. Fixed arena ruled out; relocation with window reservation chosen, pending constructor-time reservation test.
