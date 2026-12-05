@@ -14,8 +14,9 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 - Inspection commands pipe output to pbcopy and end with: echo "Copied. Paste here." No heredocs.
 
 ## Current position (update every milestone)
-- Probe app (ios_probe/) installs and runs on device via OTA. Fixed arena ruled out. Window reservation works well enough: overlaps=0, arena lands outside the window.
-- Decision: relocated arena plus range-check translation. Pending: confirm stability over several launches, then patch the lifter.
+- Probe app installs and runs via OTA. Fixed arena ruled out; window reservation insufficient (overlaps=1920 on 3 launches).
+- Decision: relocated arena, range-check translation, own guest heap/stack/TLS outside the window. No more probes needed.
+- In progress: gathering allocator, stack, TLS and ret_ptr code for the patch.
 
 ## Architecture facts
 - Input: Steam macOS x86_64 non-PIE Mach-O CoDBlkOps3_Exe, sha256 932f0918fb9871bc625b69a587135a5c2976e9f9e6b7289cfadda8ab996e1cd0. LLVM-lifted to native ARM64; guest x86 code is data only.
@@ -32,11 +33,13 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 3. Host malloc and mmap can land inside the window; placement varies per launch.
 4. Reserving free gaps in the window with PROT_NONE works for most of it, but one gap of about 60MB failed after UIKit had started threads, leaving 1920 overlaps. Arena mmap landed just above the window (0x11c800000). Next test: reserve at constructor time before main.
 5. Constructor-time reservation: 200 passes reserved 0x12f5400; hole of 0x2cbc000 at 0x100000000 fails every pass (kr not captured). overlaps=0 across 6000 mmap/malloc calls. Arena mmap landed at 0x11c940000, outside the window. App image and dyld data (about 117MB) still sit inside the window, so host pointers into them must never be dereferenced by lifted code.
+6. Re-test over 3 launches: overlaps=1920 each time (earlier overlaps=0 did not reproduce). Hole at window base (0x21a0000 to 0x4760000, varies) is never reservable (kr=1). Arena mmap lands at 0x11ec00000. Likely cause (unverified): pre-existing malloc heap pages inside the window; 1920 equals 16 of 25 malloc size classes (32KB and under).
 
 ## Design direction
-- Relocated arena (mmap anywhere outside the window) plus translation: a - 0x100000000 < 0x1a600000 ? a + delta : a.
-- Keep host allocations out of the window by reserving all free gaps early. ret_ptr traps if a host pointer lands in the window.
-- Needs: lifter patch at the 9 inttoptr sites, G2H() macro over shim casts, bind destination translation, guest stack and TLS outside the window.
+- Relocated arena (mmap outside the window) plus translation: a - 0x100000000 < 0x1a600000 ? a + delta : a. Skip for is_stack accesses; fold constant RIP-relative addresses at lift time.
+- Window reservation alone is not sufficient. Guest-visible memory must come from our own region outside the window: malloc/calloc/realloc/free, VirtualAlloc, guest stack, TLS block.
+- Audit every ret_ptr site: host pointers into the window must never reach lifted code; trap if one does.
+- Needs: lifter patch at 9 inttoptr sites, G2H() over shim casts, bind destination translation.
 
 ## Probe tooling notes
 - ios_probe/probe.m and project.yml (xcodegen). Bundle id com.jamesdeal.bo3probe, automatic signing via xcodebuild -allowProvisioningUpdates, ENABLE_DEBUG_DYLIB=NO.
@@ -44,14 +47,16 @@ Port Steam macOS Call of Duty: Black Ops III to iPhone (iPhone 18 Pro Max, iOS 2
 - Install via OTA: python3 http.server on 127.0.0.1:8001 served over HTTPS with tailscale serve, itms-services manifest.
 
 ## Milestone log (newest first)
+- 2026-12-05: Re-test x3: overlaps=1920 every launch; window reservation insufficient; guest memory must live outside the window
 - 2026-12-05: Constructor-time window reservation probe: overlaps=0 over 6000 allocs; arena mmaps outside window; 0x2cbc000 hole at window base unreservable
 - 2026-12-05: Probed iOS address space. Fixed arena ruled out; relocation with window reservation chosen, pending constructor-time reservation test.
 
 ## Next steps
-1. Relaunch probe 3 times; expect overlaps=0 each time.
-2. Patch lifter memory emitters (ir_emitter.cpp 4 sites, ir_int.cpp 5 sites), then shims, binds, guest stack and TLS.
-3. Minimal iOS host: UIKit, CAMetalLayer, touch and controller input, app-container settings path, audio and gamepad.
-4. Runtime init, then campaign, then in-app downloader. Steam login and online features are unverified; do not promise them.
+1. Write guest allocator and move shim malloc, VirtualAlloc, stack and TLS onto it.
+2. Patch lifter memory emitters (ir_emitter.cpp 4 sites, ir_int.cpp 5 sites).
+3. G2H() over shim casts, bind destination translation, ret_ptr audit with trap.
+4. Minimal iOS host: UIKit, CAMetalLayer, touch and controller input, app-container settings path, audio and gamepad.
+5. Runtime init, then campaign, then in-app downloader. Steam login and online features are unverified; do not promise them.
 
 ## Update rules for LLMs
 - At every major milestone: add a dated entry at the top of the Milestone log, update Current position and Next steps, and fold resolved findings into the sections above.
